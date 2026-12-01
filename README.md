@@ -1,5 +1,7 @@
 # Ludo — jeu multijoueur PHP / MySQL
 
+[![Tests et image Docker](https://github.com/ALAIN-NG/LUDO/actions/workflows/ci.yml/badge.svg)](https://github.com/ALAIN-NG/LUDO/actions/workflows/ci.yml)
+
 ![Partie en cours : quatre joueurs, les pions jouables du joueur rouge sont mis en évidence](docs/captures/partie.png)
 
 <p align="center">
@@ -95,8 +97,11 @@ LUDO/
 │   ├── css/app.css      styles, thèmes « Ndop » et « Jour »
 │   └── audio/, img/, fonts/
 ├── sql/ludo.sql         schéma de la base
-├── tests/               tests du moteur et de l'API
-└── docs/SECURITE.md     audit de sécurité avant / après
+├── bin/migrate.php      crée les tables manquantes (version déployée)
+├── realtime/server.js   serveur WebSocket (version déployée)
+├── docker/, Dockerfile  image de production ; render.yaml : blueprint Render
+├── tests/               tests du moteur, des résultats et de l'API
+└── docs/                SECURITE.md (audit avant / après), DEPLOIEMENT.md
 ```
 
 ### Comment circule une partie
@@ -136,16 +141,20 @@ php tests/ApiTest.php http://localhost/LUDO      # API de bout en bout (≈ 30 s
 
 Force des bots (1 500 parties à deux joueurs) : moyen bat facile 86 % du temps ; difficile bat facile 93 % du temps et bat moyen 63 % du temps. Le niveau difficile fait une recherche « expectimax » : pour chaque coup, il envisage les 6 lancers de l'adversaire suivant et sa meilleure réponse, puis évalue la position (valeur de chaque pion pondérée par sa probabilité d'être capturé).
 
-## Passage en production (plus tard)
+## Mise en ligne
 
-Cette version est pensée pour XAMPP et un réseau local. Pour un déploiement public, prévoir :
+La même base de code tourne de deux façons :
 
-1. **HTTPS** obligatoire (Let's Encrypt) et l'en-tête `Strict-Transport-Security`.
-2. **Utilisateur MySQL dédié**, limité à la base `ludo_v2`, avec un vrai mot de passe dans `config.local.php`, et `debug` à `false`.
-3. **Temps réel** : remplacer l'interrogation périodique par des WebSockets (Node.js + Socket.IO, ou PHP avec Ratchet / Swoole). Le moteur de règles et le format des événements restent les mêmes : seul le transport change.
-4. **Tâche planifiée** (cron) pour faire avancer bots et minuteur même sans visiteur, et purger les vieilles parties.
-5. **Derrière un proxy** : lire l'IP réelle du client (`X-Forwarded-For` d'un proxy de confiance) pour la limitation de débit.
-6. Vérification d'e-mail et réinitialisation de mot de passe pour les comptes.
+| | XAMPP (local) | Version déployée (Docker) |
+|---|---|---|
+| Mise à jour des écrans | interrogation toutes les 0,45 s | **WebSocket** : instantané, repli automatique sur l'interrogation |
+| Bots et minuteur | avancent quand un navigateur interroge | **horloge serveur** (toutes les 400 ms) |
+| Configuration | `config.php` / `config.local.php` | variables d'environnement (`DB_HOST`, `DB_SSL`, `LUDO_REALTIME`…) |
+| HTTPS | non | oui (fourni par l'hébergeur) |
+
+Guide pas à pas pour une mise en ligne gratuite (Render + TiDB Cloud) : **[docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md)**. Pour un serveur à soi : `docker compose up -d --build`.
+
+Fichiers propres au déploiement : `Dockerfile`, `docker/` (nginx, PHP-FPM, supervisord, démarrage), `realtime/` (serveur WebSocket Node), `bin/migrate.php` (création des tables au démarrage), `render.yaml` (blueprint Render), `.github/workflows/ci.yml`. À chaque envoi, l'intégration continue lance les tests, construit l'image et rejoue les tests de l'API contre le conteneur.
 
 ## Crédits
 

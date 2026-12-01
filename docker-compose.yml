@@ -1,0 +1,33 @@
+# Essai local de la version déployée (Docker Desktop) :
+#   docker compose up --build      puis   http://localhost:8080
+services:
+  app:
+    build: .
+    ports:
+      - "8080:10000"
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ludo
+      DB_USER: ludo
+      DB_PASS: ludo-local
+      DB_SSL: "0"
+      LUDO_REALTIME: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: ludo
+      MARIADB_USER: ludo
+      MARIADB_PASSWORD: ludo-local
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+volumes:
+  db-data:

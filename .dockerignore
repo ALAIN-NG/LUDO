@@ -1,0 +1,8 @@
+.git
+.gitignore
+config.local.php
+realtime/node_modules
+docs/captures
+tests
+*.md
+!README.md

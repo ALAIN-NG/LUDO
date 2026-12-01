@@ -1,9 +1,16 @@
 <?php
 declare(strict_types=1);
 
+$config = require __DIR__ . '/src/bootstrap.php';
+$realtime = !empty($config['realtime']['enabled']) && ($config['realtime']['secret'] ?? '') !== '';
+
+// WebSocket sur le même hôte (certains navigateurs n'incluent pas ws:/wss: dans 'self').
+$host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', (string) ($_SERVER['HTTP_HOST'] ?? ''));
+$wsSrc = $realtime && $host !== '' ? " wss://$host ws://$host" : '';
+
 // En-têtes de sécurité envoyés par PHP : fonctionnent même sans mod_headers.
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    . "media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    . "media-src 'self'; font-src 'self'; connect-src 'self'$wsSrc; object-src 'none'; base-uri 'none'; "
     . "frame-ancestors 'none'; form-action 'self'");
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
@@ -23,6 +30,7 @@ function asset(string $path): string
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ludo</title>
+  <meta name="ludo-realtime" content="<?= $realtime ? '1' : '0' ?>">
   <meta name="description" content="Jeu de Ludo multijoueur : en ligne entre amis, sur le même écran ou contre des bots.">
   <link rel="icon" href="<?= asset('assets/img/favicon.png') ?>">
   <link rel="stylesheet" href="<?= asset('assets/css/app.css') ?>">

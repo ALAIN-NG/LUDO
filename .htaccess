@@ -3,7 +3,7 @@ Options -Indexes
 DirectoryIndex index.php
 
 # Fichiers sensibles : jamais servis directement.
-<FilesMatch "^(config(\.local)?\.php|.*\.sql|.*\.md|\.git.*)$">
+<FilesMatch "^(config(\.local)?\.php|.*\.sql|.*\.md|.*\.ya?ml|Dockerfile|\.git.*|\.dockerignore)$">
     Require all denied
 </FilesMatch>
 

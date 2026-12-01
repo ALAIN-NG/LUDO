@@ -15,6 +15,7 @@ use Ludo\Db;
 use Ludo\GameError;
 use Ludo\GameService;
 use Ludo\RateLimiter;
+use Ludo\Realtime;
 use Ludo\Validate;
 
 $config = require __DIR__ . '/src/bootstrap.php';
@@ -79,7 +80,25 @@ try {
 
     $pdo = Db::connect($config['db']);
     $accounts = new AccountService($pdo);
-    $svc = new GameService($pdo, $config, $accounts);
+    $realtime = new Realtime($config['realtime']);
+    $svc = new GameService($pdo, $config, $accounts, $realtime);
+
+    // Actions internes, réservées au serveur WebSocket du conteneur (secret partagé).
+    if (str_starts_with($action, 'internal_')) {
+        $secret = (string) ($config['realtime']['secret'] ?? '');
+        $given = $_SERVER['HTTP_X_LUDO_INTERNAL'] ?? '';
+        if ($secret === '' || !is_string($given) || !hash_equals($secret, $given)) {
+            throw new GameError('Action inconnue.', 404);
+        }
+        if ($action === 'internal_tick') {
+            respond(['ok' => true, 'changed' => $svc->tick(Validate::code($_GET['code'] ?? null))]);
+        }
+        if ($action === 'internal_cleanup') {
+            $svc->cleanup();
+            respond(['ok' => true]);
+        }
+        throw new GameError('Action inconnue.', 404);
+    }
     $limiter = new RateLimiter($pdo, $config['rate_limits']);
 
     if ($action === 'state') {

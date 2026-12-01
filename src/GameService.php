@@ -18,8 +18,15 @@ final class GameService
 
     private const MAX_SPECTATORS = 16;
 
-    public function __construct(private PDO $pdo, private array $cfg, private ?AccountService $accounts = null)
-    {
+    /** Parties modifiées pendant la transaction en cours : [code => nouvelle version]. */
+    private array $changed = [];
+
+    public function __construct(
+        private PDO $pdo,
+        private array $cfg,
+        private ?AccountService $accounts = null,
+        private ?Realtime $realtime = null,
+    ) {
     }
 
     // ------------------------------------------------------------------
@@ -42,11 +49,17 @@ final class GameService
         try {
             $r = $fn();
             $this->pdo->commit();
-            return $r;
         } catch (\Throwable $e) {
             $this->pdo->rollBack();
+            $this->changed = [];
             throw $e;
         }
+        // Après validation seulement : les navigateurs relisent alors un état à jour.
+        foreach ($this->changed as $code => $version) {
+            $this->realtime?->notify($code, $version);
+        }
+        $this->changed = [];
+        return $r;
     }
 
     private function loadGame(string $code, bool $lock = false): array
@@ -94,6 +107,7 @@ final class GameService
             time(),
             $g['id'],
         ]);
+        $this->changed[$g['code']] = $g['version'] + 1;
     }
 
     /** Joueurs contrôlés par ce jeton (plusieurs en mode local). */
@@ -177,7 +191,7 @@ final class GameService
         return $code;
     }
 
-    private function cleanup(): void
+    public function cleanup(): void
     {
         $limit = time() - (int) $this->cfg['game_ttl_hours'] * 3600;
         $this->pdo->prepare('DELETE FROM games WHERE updated_at < ?')->execute([$limit]);
@@ -580,6 +594,7 @@ final class GameService
             $humans = array_values(array_filter($remaining, static fn ($p) => !$p['is_bot'] && $p['token_hash'] !== null));
             if ($humans === []) {
                 $this->pdo->prepare('DELETE FROM games WHERE id = ?')->execute([$g['id']]);
+                $this->changed[$g['code']] = 0;
                 return;
             }
             if (in_array($g['host_player_id'], $ids, true)) {
@@ -664,6 +679,38 @@ final class GameService
         $this->maybeRecord($g, $players);
     }
 
+    /** Applique, sous verrou, l'action en attente (bot, minuteur, hôte absent). */
+    private function runTick(string $code, float $now): bool
+    {
+        return (bool) $this->tx(function () use ($code, $now) {
+            $g = $this->loadGame($code, true);
+            $players = $this->loadPlayers($g['id']);
+            $kind = $this->pendingTick($g, $players, $now);
+            if ($kind === null) {
+                return false;
+            }
+            $this->applyTick($g, $players, $kind, $now);
+            $this->save($g);
+            return true;
+        });
+    }
+
+    /**
+     * « Horloge » appelée par le serveur WebSocket pour les parties suivies :
+     * fait jouer bots et minuteur même quand personne n'interroge le serveur.
+     */
+    public function tick(string $code): bool
+    {
+        $now = microtime(true);
+        try {
+            $g = $this->loadGame($code);
+        } catch (GameError) {
+            return false;
+        }
+        $players = $this->loadPlayers($g['id']);
+        return $this->pendingTick($g, $players, $now) !== null && $this->runTick($code, $now);
+    }
+
     public function state(string $code, string $token, int $since): array
     {
         $now = microtime(true);
@@ -683,16 +730,7 @@ final class GameService
             unset($p);
         }
 
-        if ($this->pendingTick($g, $players, $now) !== null) {
-            $this->tx(function () use ($code, $now) {
-                $g = $this->loadGame($code, true);
-                $players = $this->loadPlayers($g['id']);
-                $kind = $this->pendingTick($g, $players, $now);
-                if ($kind !== null) {
-                    $this->applyTick($g, $players, $kind, $now);
-                    $this->save($g);
-                }
-            });
+        if ($this->pendingTick($g, $players, $now) !== null && $this->runTick($code, $now)) {
             $g = $this->loadGame($code);
             $players = $this->loadPlayers($g['id']);
         }

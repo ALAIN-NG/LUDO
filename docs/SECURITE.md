@@ -96,10 +96,18 @@ Les comptes ont été ajoutés après l'audit initial, avec ces protections :
 - **Usurpation en jeu** : quand on est connecté, le serveur impose le pseudo du compte et le marque d'une coche ✔. Un invité qui prendrait le même pseudo n'aurait pas la coche. Un même compte ne peut pas occuper deux places dans une partie.
 - **Classement non truqué** : les résultats sont calculés et enregistrés par le serveur, une seule fois par partie. Les parties contre des bots sont exclues du classement par défaut, et quitter en cours de partie compte comme un abandon.
 
-## 3. Limites connues (à traiter avant un déploiement public)
+### 2.10 Version déployée
 
-- Le transport est en HTTP sous XAMPP : le jeton circule en clair sur le réseau local. **HTTPS est indispensable** en ligne.
-- La limitation de débit par IP utilise `REMOTE_ADDR` : derrière un proxy, il faudra lire l'IP fournie par un proxy de confiance.
+- **HTTPS** fourni par l'hébergeur, avec l'en-tête `Strict-Transport-Security` ajouté par nginx.
+- **Base distante en TLS** avec vérification du certificat (`DB_SSL=1`). Les identifiants sont passés par variables d'environnement, jamais dans le dépôt.
+- **IP réelle derrière le proxy** : nginx retient la **dernière** adresse de `X-Forwarded-For`, celle qu'ajoute le proxy de la plateforme. Un client qui forge cet en-tête ne peut donc pas contourner la limitation de débit.
+- **Actions internes** (`internal_tick`, `internal_cleanup`) : refusées par le serveur public, servies uniquement sur `127.0.0.1:8081` à l'intérieur du conteneur, et protégées par un secret partagé de 256 bits (comparaison en temps constant).
+- **WebSocket** : connexion acceptée seulement si le jeton de joueur donne accès à la partie (vérifié auprès de PHP). Messages limités à 256 octets, 500 connexions au plus, 24 par partie. Le serveur ne transmet que des numéros de version, jamais l'état du jeu.
+- **Surface réduite** : nginx ne sert que `/`, `index.php`, `api.php`, `/assets/` et `/ws`. Tout le reste (code, schéma, outils, documentation) renvoie 404, ce que l'intégration continue vérifie sur le conteneur construit.
+
+## 3. Limites connues
+
+- Sous XAMPP (réseau local), le transport est en HTTP : le jeton circule en clair sur le Wi-Fi. La version déployée est en HTTPS.
 - Le jeton est dans `localStorage` : une faille XSS le rendrait lisible (d'où l'importance de la CSP). Un cookie `HttpOnly; Secure; SameSite=Strict` est une option en production.
 - Comptes sans e-mail : pas de récupération de mot de passe oublié (l'administrateur peut supprimer un compte dans phpMyAdmin).
 - Les invités n'ont pas de compte : un jeton de partie perdu (navigation privée fermée) fait perdre la place, qu'un bot reprend.

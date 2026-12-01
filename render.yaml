@@ -1,0 +1,28 @@
+# Blueprint Render : déploiement en un clic depuis GitHub.
+# Render > New > Blueprint > choisir ce dépôt. Les variables marquées
+# « sync: false » sont demandées à la création (identifiants TiDB Cloud).
+services:
+  - type: web
+    name: ludo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_NAME
+        value: ludo
+      - key: DB_USER
+        sync: false
+      - key: DB_PASS
+        sync: false
+      - key: DB_SSL
+        value: "1"
+      - key: LUDO_REALTIME
+        value: "1"
+      - key: LUDO_INTERNAL_SECRET
+        generateValue: true

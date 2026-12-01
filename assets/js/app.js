@@ -46,7 +46,60 @@ const app = {
   autoMoveFor: null,
   feeds: {},
   screen: null,
+  ws: null,
+  wsOpen: false,
+  wsRetry: 0,
+  wsTimer: null,
 };
+
+// ---------------------------------------------------------------------------
+//  Temps réel (version déployée) : le serveur prévient dès qu'une partie change.
+// ---------------------------------------------------------------------------
+
+const REALTIME = document.querySelector('meta[name="ludo-realtime"]')?.content === '1';
+
+function wsClose() {
+  clearTimeout(app.wsTimer);
+  if (app.ws) {
+    app.ws.onclose = null;
+    try { app.ws.close(); } catch { /* déjà fermé */ }
+  }
+  app.ws = null;
+  app.wsOpen = false;
+}
+
+function wsConnect() {
+  if (!REALTIME || !app.code) return;
+  wsClose();
+  const code = app.code;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const base = location.pathname.replace(/[^/]*$/, '');
+  let ws;
+  try {
+    ws = new WebSocket(`${proto}://${location.host}${base}ws?code=${code}&token=${app.token}`);
+  } catch { return; }
+  app.ws = ws;
+  let pinger = null;
+  ws.onopen = () => {
+    app.wsOpen = true;
+    app.wsRetry = 0;
+    pinger = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000);
+  };
+  ws.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'v' && (m.v === 0 || m.v > app.version)) poll();
+  };
+  ws.onclose = () => {
+    clearInterval(pinger);
+    app.wsOpen = false;
+    app.ws = null;
+    if (app.code !== code) return;
+    poll(); // on repasse en interrogation rapide en attendant
+    const delay = Math.min(15000, 1000 * 2 ** app.wsRetry++);
+    app.wsTimer = setTimeout(() => { if (app.code === code) wsConnect(); }, delay);
+  };
+}
 
 const prefs = {
   get autoMove() { return localStorage.getItem('ludo.automove') !== '0'; },
@@ -322,16 +375,20 @@ function enterGame(code, token) {
   history.replaceState(null, '', `?code=${code}`);
   $('#topbar-code').textContent = code;
   poll();
+  wsConnect();
 }
 
 function stopPolling() {
   clearTimeout(app.pollTimer);
   app.pollTimer = null;
+  wsClose();
 }
 
 function pollDelay() {
   const st = app.data?.status;
   let ms = st === 'playing' ? 450 : st === 'lobby' ? 1200 : 2000;
+  // Avec le temps réel, l'interrogation ne sert plus que de filet de sécurité et de signe de présence.
+  if (app.wsOpen) ms = 8000;
   if (document.hidden) ms *= 4;
   return ms;
 }

@@ -1,0 +1,85 @@
+name: Tests et image Docker
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    name: Tests PHP (moteur, résultats, API)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_NAME: ludo_v2
+      DB_USER: root
+      DB_PASS: root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql, mbstring
+      - name: Schéma de base
+        run: php bin/migrate.php
+      - name: Moteur de règles et bots
+        run: php tests/EngineTest.php
+      - name: Résultats et classement
+        run: php tests/ResultsTest.php
+      - name: API de bout en bout
+        run: |
+          php -S 127.0.0.1:8000 -t . > /tmp/php.log 2>&1 &
+          sleep 1
+          php tests/ApiTest.php http://127.0.0.1:8000
+
+  docker:
+    name: Image Docker (construction + tests sur le conteneur)
+    runs-on: ubuntu-latest
+    needs: tests
+    services:
+      db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Construction de l'image
+        run: docker build -t ludo:ci .
+      - name: Démarrage du conteneur
+        run: |
+          docker run -d --name ludo --network host \
+            -e PORT=10000 -e DB_HOST=127.0.0.1 -e DB_PORT=3306 -e DB_NAME=ludo \
+            -e DB_USER=root -e DB_PASS=root -e DB_SSL=0 -e LUDO_REALTIME=1 \
+            -e LUDO_INTERNAL_SECRET=ci-secret-0123456789abcdef0123456789abcdef \
+            ludo:ci
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:10000/healthz && break; sleep 2; done
+          curl -fs http://127.0.0.1:10000/ | grep -q 'ludo-realtime" content="1"'
+          curl -fs http://127.0.0.1:8090/health
+      - name: Fichiers internes non exposés
+        run: |
+          for p in /config.php /src/Engine.php /sql/ludo.sql /bin/migrate.php /realtime/server.js "/api.php?action=internal_cleanup"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:10000$p")
+            echo "$p -> $code"; [ "$code" = "404" ]
+          done
+      - name: Tests de l'API contre le conteneur
+        run: php tests/ApiTest.php http://127.0.0.1:10000
+      - name: Journaux du conteneur
+        if: always()
+        run: docker logs ludo

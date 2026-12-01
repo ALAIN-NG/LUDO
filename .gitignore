@@ -4,3 +4,4 @@ config.local.php
 .DS_Store
 Thumbs.db
 *.log
+realtime/node_modules/
