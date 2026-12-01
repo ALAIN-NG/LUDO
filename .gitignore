@@ -1,0 +1,6 @@
+# Configuration locale (mots de passe) : jamais versionnée
+config.local.php
+# Divers
+.DS_Store
+Thumbs.db
+*.log
