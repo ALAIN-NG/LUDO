@@ -1,5 +1,13 @@
 # Ludo — jeu multijoueur PHP / MySQL
 
+![Partie en cours : quatre joueurs, les pions jouables du joueur rouge sont mis en évidence](docs/captures/partie.png)
+
+<p align="center">
+  <img src="docs/captures/accueil.png" alt="Écran d'accueil : pseudo, avatar et choix du mode de jeu" width="68%">
+  &nbsp;
+  <img src="docs/captures/mobile.png" alt="Accueil sur téléphone" width="22%">
+</p>
+
 Ludo jouable dans le navigateur :
 
 - **en ligne entre amis** : on crée un salon, on partage un code de 5 caractères ;
